@@ -34,6 +34,7 @@ var fire_timer := 0.0
 var wave := 0
 var wave_timer := 1.0
 var camera: Camera2D
+var grid: Node2D
 var build_mode := false
 var build_index := 0
 
@@ -53,15 +54,34 @@ var blocks: Array = [
 ]
 
 func _ready() -> void:
+	_setup_move_keys()
 	for block in blocks:
 		block["hp"] = BLOCK_TYPES[block["type"]]["hp"]
 	camera = Camera2D.new()
 	camera.top_level = true  # follows the ship but does not rotate with it
 	add_child(camera)
 	camera.make_current()
+	# A grid that stays put in the world, so you can see the ship move.
+	grid = Node2D.new()
+	grid.top_level = true
+	grid.z_index = -1
+	add_child(grid)
+	grid.draw.connect(_draw_grid)
+
+# Creates the move_* input actions for W/A/S/D in code, so they always exist.
+func _setup_move_keys() -> void:
+	var keys := {"move_up": KEY_W, "move_left": KEY_A, "move_down": KEY_S, "move_right": KEY_D}
+	for action in keys:
+		if not InputMap.has_action(action):
+			InputMap.add_action(action)
+		var ev := InputEventKey.new()
+		ev.keycode = keys[action]
+		InputMap.action_add_event(action, ev)
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode in [KEY_W, KEY_A, KEY_S, KEY_D]:
+			print("Move key pressed: ", OS.get_keycode_string(event.keycode))
 		if event.keycode == KEY_B:
 			build_mode = not build_mode
 			print("Build mode: ", build_mode)
@@ -84,6 +104,17 @@ func _process(delta: float) -> void:
 	_check_hits()
 	camera.global_position = global_position
 	queue_redraw()
+	grid.queue_redraw()
+
+# Draws grid lines in world space around the ship.
+func _draw_grid() -> void:
+	var step := 64
+	var span := 1400
+	var x0 := int(global_position.x / step) * step - span
+	var y0 := int(global_position.y / step) * step - span
+	for i in range(0, span * 2 + step, step):
+		grid.draw_line(Vector2(x0 + i, y0), Vector2(x0 + i, y0 + span * 2), Color(1, 1, 1, 0.08))
+		grid.draw_line(Vector2(x0, y0 + i), Vector2(x0 + span * 2, y0 + i), Color(1, 1, 1, 0.08))
 
 func _move_ship(delta: float) -> void:
 	var engines := 0
@@ -96,15 +127,9 @@ func _move_ship(delta: float) -> void:
 	# Up gives negative y in input, so negate it to thrust forward.
 	velocity += Vector2.UP.rotated(rotation) * -input.y * ENGINE_THRUST * engines * delta
 
-	var keys := Vector2.ZERO
-	if Input.is_key_pressed(KEY_A):
-		keys.x -= 1.0
-	if Input.is_key_pressed(KEY_D):
-		keys.x += 1.0
-	if Input.is_key_pressed(KEY_W):
-		keys.y -= 1.0
-	if Input.is_key_pressed(KEY_S):
-		keys.y += 1.0
+	var keys := Vector2(
+		Input.get_axis("move_left", "move_right"),
+		Input.get_axis("move_up", "move_down"))
 	velocity += keys.normalized() * KEY_THRUST * delta
 
 	velocity *= 0.99
